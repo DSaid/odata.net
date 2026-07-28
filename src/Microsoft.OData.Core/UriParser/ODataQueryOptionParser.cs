@@ -412,7 +412,11 @@ namespace Microsoft.OData.UriParser
             ExceptionUtils.CheckArgumentNotNull(apply, "apply");
 
             // Get the syntactic representation of the apply expression
-            UriQueryExpressionParser expressionParser = new UriQueryExpressionParser(configuration.Settings.FilterLimit, configuration.EnableCaseInsensitiveUriFunctionIdentifier);
+            UriQueryExpressionParser expressionParser = new UriQueryExpressionParser(configuration.Settings.FilterLimit, configuration.EnableCaseInsensitiveUriFunctionIdentifier)
+            {
+                MaxSelectExpandDepth = configuration.Settings.SelectExpandLimit,
+                MaxAggregateDepth = configuration.Settings.AggregateLimit
+            };
             var applyTokens = expressionParser.ParseApply(apply);
 
             // Bind it to metadata
@@ -698,8 +702,9 @@ namespace Microsoft.OData.UriParser
                 return true;
             }
 
+            string finalName = nameWithoutDollarPrefix ?? trimmedName;
             throw new ODataException(Error.Format(SRResources.QueryOptionUtils_QueryParameterMustBeSpecifiedOnce,
-                isNoDollarQueryOptionsEnabled ? string.Format(CultureInfo.InvariantCulture, "${0}/{0}", nameWithoutDollarPrefix ?? trimmedName) : trimmedName));
+                isNoDollarQueryOptionsEnabled ? $"${finalName}/{finalName}" : trimmedName));
         }
         #endregion private methods
     }

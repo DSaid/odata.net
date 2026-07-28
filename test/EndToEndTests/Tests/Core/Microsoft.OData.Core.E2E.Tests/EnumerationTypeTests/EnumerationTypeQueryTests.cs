@@ -280,7 +280,7 @@ public class EnumerationTypeQueryTests : EndToEndTestBase<EnumerationTypeQueryTe
         Assert.Equal(8, entity2["ProductID"]?.Value);
         Assert.Equal("Car", entity2["Name"]?.Value);
         Assert.Equal("Red", (entity2["SkinColor"]?.Value as ODataEnumValue)?.Value);
-        Assert.Equal("ReadWrite, Execute", (entity2["UserAccess"]?.Value as ODataEnumValue)?.Value);
+        Assert.Equal("Read, Write, ReadWrite, Execute", (entity2["UserAccess"]?.Value as ODataEnumValue)?.Value);
 
         var entity3 = entries[3].Properties.ToDictionary(p => p.Name, p => p as ODataProperty);
         Assert.Equal(9, entity3["ProductID"]?.Value);
@@ -366,11 +366,11 @@ public class EnumerationTypeQueryTests : EndToEndTestBase<EnumerationTypeQueryTe
     [InlineData("UserAccess in ('Read', 'ReadWrite','Execute')", new object[] { AccessLevel.Read, AccessLevel.ReadWrite, AccessLevel.Read })]
     [InlineData("UserAccess in (Microsoft.OData.E2E.TestCommon.Common.Server.Default.AccessLevel'Read', Microsoft.OData.E2E.TestCommon.Common.Server.Default.AccessLevel'ReadWrite')", new object[] { AccessLevel.Read, AccessLevel.ReadWrite, AccessLevel.Read })]
     [InlineData("UserAccess in (   Microsoft.OData.E2E.TestCommon.Common.Server.Default.AccessLevel'Read',   Microsoft.OData.E2E.TestCommon.Common.Server.Default.AccessLevel'ReadWrite')", new object[] { AccessLevel.Read, AccessLevel.ReadWrite, AccessLevel.Read })]
-    [InlineData("UserAccess in ('Read', 'Read, Write, Execute','Execute')", new object[] { AccessLevel.Read, AccessLevel.ReadWrite | AccessLevel.Execute, AccessLevel.Read })]
-    [InlineData("UserAccess in ('Read', 'Read, Write,    Execute','Execute')", new object[] { AccessLevel.Read, AccessLevel.ReadWrite | AccessLevel.Execute, AccessLevel.Read })]
-    [InlineData("UserAccess in ('None', 'ReadWrite, Execute','Execute')", new object[] { AccessLevel.None, AccessLevel.ReadWrite | AccessLevel.Execute })]
-    [InlineData("UserAccess in ('None', '  ReadWrite, Execute',  'Execute')", new object[] { AccessLevel.None, AccessLevel.ReadWrite | AccessLevel.Execute })]
-    [InlineData("UserAccess in ('Read', 'ReadWrite, Execute')", new object[] { AccessLevel.Read, AccessLevel.ReadWrite | AccessLevel.Execute, AccessLevel.Read })]
+    [InlineData("UserAccess in ('Read', 'Read, Write, Execute','Execute')", new object[] { "Read", "Read, Write, ReadWrite, Execute", "Read" })]
+    [InlineData("UserAccess in ('Read', 'Read, Write,    Execute','Execute')", new object[] { "Read", "Read, Write, ReadWrite, Execute", "Read" })]
+    [InlineData("UserAccess in ('None', 'ReadWrite, Execute','Execute')", new object[] { "None", "Read, Write, ReadWrite, Execute" })]
+    [InlineData("UserAccess in ('None', '  ReadWrite, Execute',  'Execute')", new object[] { "None", "Read, Write, ReadWrite, Execute" })]
+    [InlineData("UserAccess in ('Read', 'ReadWrite, Execute')", new object[] { "Read", "Read, Write, ReadWrite, Execute", "Read" })]
     public async Task QueryFlagsEnumAndVerifyResults_WithInOperator(string filter, object[] expectedUserAccess)
     {
         // Arrange
@@ -435,7 +435,7 @@ public class EnumerationTypeQueryTests : EndToEndTestBase<EnumerationTypeQueryTe
     public async Task QueryFlagsEnumAndVerifyResults_InOperator_WorksWithDoubleQuotes()
     {
         var filter = @"UserAccess in (""None"", ""  ReadWrite, Execute"",  ""Execute"")";
-        var expectedUserAccess = new object[] { AccessLevel.None, AccessLevel.ReadWrite | AccessLevel.Execute };
+        var expectedUserAccess = new object[] { "None", "Read, Write, ReadWrite, Execute" };
 
         var queryText = $"Products?$filter={filter}";
         List<ODataResource> entries = await TestsHelper.QueryResourceSetsAsync(queryText, MimeTypeODataParameterMinimalMetadata);
@@ -601,6 +601,24 @@ public class EnumerationTypeQueryTests : EndToEndTestBase<EnumerationTypeQueryTe
 
         // Assert
         Assert.Contains(expectedErrorMessage, exception.Message);
+    }
+
+    [Fact]
+    public async Task QueryNullableEnumWithNullInOperator_DoesNotThrowParserError()
+    {
+        // Arrange - tests fix for issue #3491: nullable enum with null in 'in' operator.
+        // Before the fix, the URI parser would throw "not a valid enumeration type constant"
+        // because null was being quoted as 'null' and treated as an enum member name.
+        // SkinColor is a nullable Color enum (Color?). No products have SkinColor = null,
+        // so this should return an empty set rather than throwing a parser error.
+        var filter = "SkinColor in (null)";
+        var queryText = $"Products?$filter={filter}";
+
+        // Act - should not throw; before the fix this would throw ODataException
+        List<ODataResource> entries = await TestsHelper.QueryResourceSetsAsync(queryText, MimeTypeODataParameterMinimalMetadata);
+
+        // Assert - no products have null SkinColor, so expect empty result
+        Assert.Empty(entries);
     }
 
     #endregion

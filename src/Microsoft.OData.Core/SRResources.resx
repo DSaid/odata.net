@@ -1841,6 +1841,9 @@
   <data name="UriQueryExpressionParser_TooDeep" xml:space="preserve">
     <value>Recursion depth exceeded allowed limit.</value>
   </data>
+  <data name="UriQueryExpressionParser_AggregateExpressionDepthLimitExceeded" xml:space="preserve">
+    <value>The aggregate expression depth exceeded the maximum allowed depth of {0}. You can adjust the depth limit by setting the 'ODataUriParserSettings.AggregateLimit' property.</value>
+  </data>
   <data name="UriQueryExpressionParser_ExpressionExpected" xml:space="preserve">
     <value>Expression expected at position {0} in '{1}'.</value>
   </data>
@@ -2623,5 +2626,8 @@
   </data>
   <data name="TaskUtils_NullContinuationTask" xml:space="preserve">
     <value>The continuation task returned by the operation cannot be null.</value>
+  </data>
+  <data name="ODataJsonDeserializer_AssertJsonConditionFailed" xml:space="preserve">
+    <value>JSON condition failed: the JsonReader is on node {0} (Value: {1}) but it was expected be on {2}.</value>
   </data>
 </root>

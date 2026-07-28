@@ -9,12 +9,12 @@ namespace Microsoft.OData.Client
     using System;
     using System.Collections.Generic;
     using System.Diagnostics;
-    using System.Diagnostics.CodeAnalysis;
     using System.Globalization;
     using System.IO;
     using System.Linq;
     using System.Text;
-    using System.Net;
+    using System.Threading;
+    using System.Threading.Tasks;
     using Microsoft.OData;
 
     /// <summary>
@@ -258,7 +258,7 @@ namespace Microsoft.OData.Client
                 else
                 {
                     byte[] buffer = new byte[WebUtil.DefaultBufferSizeForStreamCopy];
-                    WebUtil.CopyStream(requestStreamContent.Stream, requestStream, ref buffer);
+                    WebUtil.CopyStream(requestStreamContent.Stream, requestStream, buffer);
                 }
             }
         }
@@ -299,6 +299,19 @@ namespace Microsoft.OData.Client
 #endif
             
             return this.requestMessage.GetResponse();
+        }
+
+        /// <summary>
+        /// Asynchronously gets the response from the request.
+        /// </summary>
+        /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+        /// <returns>A task that represents the asynchronous operation. The task result contains the response message.</returns>
+        internal Task<IODataResponseMessage> GetResponseAsync(CancellationToken cancellationToken = default)
+        {
+#if DEBUG
+            this.ValidateHeaders();
+#endif
+            return this.requestMessage.GetResponseAsync(cancellationToken);
         }
 
         /// <summary>
@@ -452,7 +465,7 @@ namespace Microsoft.OData.Client
 
                     Debug.Assert(
                         header.Value == this.cachedRequestHeaders.GetHeader(header.Key),
-                        String.Format(CultureInfo.InvariantCulture, "The header '{0}' has a different value. Old Value: '{1}', Current Value: '{2}' Please make sure to set the header before SendingRequest event is fired", header.Key, header.Value, this.cachedRequestHeaders.GetHeader(header.Key)));
+                        Error.Format(SRResources.ODataRequestMessageWrapper_HeaderValueChanged, header.Key, header.Value, this.cachedRequestHeaders.GetHeader(header.Key)));
                 }
 
                 this.cachedRequestHeaders = null;
@@ -522,7 +535,11 @@ namespace Microsoft.OData.Client
             {
                 get
                 {
-                    this.cachedRequestStream.Stream.Position = 0;
+                    if (this.cachedRequestStream != null)
+                    {
+                        this.cachedRequestStream.Stream.Position = 0;
+                    }
+
                     return this.cachedRequestStream;
                 }
             }

@@ -12,12 +12,13 @@ namespace Microsoft.OData.Json
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.IO;
+    using System.Linq;
     using System.Threading.Tasks;
+    using Microsoft.OData.Core;
     using Microsoft.OData.Edm;
     using Microsoft.OData.Evaluation;
     using Microsoft.OData.Metadata;
     using Microsoft.OData.UriParser;
-    using Microsoft.OData.Core;
 
     #endregion Namespaces
 
@@ -2192,17 +2193,14 @@ namespace Microsoft.OData.Json
 
         private bool TryReadPrimitiveAsStream(IEdmType resourceType)
         {
-            Func<IEdmPrimitiveType, bool, string, IEdmProperty, bool> readAsStream = this.jsonInputContext.MessageReaderSettings.ReadAsStreamFunc;
-
             // Should stream primitive if
             // 1. Primitive is a stream value
             // 2. Primitive is a string or binary value (within an untyped or streamed collection) that the reader wants to read as a stream
             if (
                 (resourceType != null && resourceType.IsStream()) ||
                 (resourceType != null
-                   && readAsStream != null
                    && (resourceType.IsBinary() || resourceType.IsString())
-                   && readAsStream(resourceType as IEdmPrimitiveType, false, null, null)))
+                   && ShouldReadPrimitiveCollectionItemAsStream(resourceType as IEdmPrimitiveType)))
             {
                 if (resourceType == null || resourceType.IsUntyped())
                 {
@@ -2653,6 +2651,38 @@ namespace Microsoft.OData.Json
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Determines whether a primitive value within a collection should be read as a stream.
+        /// </summary>
+        /// <param name="primitiveType">The primitive type of the value, or null if unknown.</param>
+        /// <returns>True if the primitive should be read as a stream; otherwise, false.</returns>
+        private bool ShouldReadPrimitiveCollectionItemAsStream(IEdmPrimitiveType primitiveType)
+        {
+            Func<ODataPropertyStreamingContext, bool> shouldReadAsStream = this.jsonInputContext.MessageReaderSettings.ShouldReadPropertyAsStream;
+            if (shouldReadAsStream != null)
+            {
+                ODataPropertyStreamingContext propertyReadingContext = new ODataPropertyStreamingContext
+                {
+                    PrimitiveType = primitiveType,
+                    IsCollection = false,
+                    PropertyName = null, // No property name for primitives within collection
+                    Property = null, // No EDM property for primitives within collection
+                    CustomPropertyAnnotations = Enumerable.Empty<KeyValuePair<string, object>>() // No custom annotations for primitives within collection
+                };
+
+                return shouldReadAsStream(propertyReadingContext);
+            }
+
+            // Fallback to ReadAsStreamFunc
+            Func<IEdmPrimitiveType, bool, string, IEdmProperty, bool> readAsStream = this.jsonInputContext.MessageReaderSettings.ReadAsStreamFunc;
+            if (readAsStream != null)
+            {
+                return readAsStream(primitiveType, false, null, null);
+            }
+
+            return false;
         }
 
         #endregion private methods
@@ -3151,7 +3181,7 @@ namespace Microsoft.OData.Json
         /// Asynchronously reads the next item in a nested resource info content in a request payload.
         /// </summary>
         /// <returns>A task that represents the asynchronous read operation.</returns>
-        private async Task ReadNextNestedResourceInfoContentItemInRequestAsync()
+        private async ValueTask ReadNextNestedResourceInfoContentItemInRequestAsync()
         {
             Debug.Assert(
                 this.CurrentScope.State == ODataReaderState.NestedResourceInfoStart,
@@ -3200,7 +3230,7 @@ namespace Microsoft.OData.Json
         /// </summary>
         /// <param name="state">The reader state to switch to.</param>
         /// <returns>A task that represents the asynchronous read operation.</returns>
-        private async Task StartDeltaLinkAsync(ODataReaderState state)
+        private async ValueTask StartDeltaLinkAsync(ODataReaderState state)
         {
             Debug.Assert(
                 state == ODataReaderState.DeltaLink || state == ODataReaderState.DeltaDeletedLink,
@@ -3252,7 +3282,7 @@ namespace Microsoft.OData.Json
         ///                 JsonNodeType.StartArray
         /// Post-Condition: The reader is positioned on the first item in the resource set, or on the end array of the resource set.
         /// </remarks>
-        private async Task ReadResourceSetStartAsync(ODataResourceSet resourceSet, SelectedPropertiesNode selectedProperties)
+        private async ValueTask ReadResourceSetStartAsync(ODataResourceSet resourceSet, SelectedPropertiesNode selectedProperties)
         {
             Debug.Assert(resourceSet != null, "resourceSet != null");
 
@@ -3280,7 +3310,7 @@ namespace Microsoft.OData.Json
         /// Asynchronously reads the end of the current resource set.
         /// </summary>
         /// <returns>A task that represents the asynchronous read operation.</returns>
-        private async Task ReadResourceSetEndAsync()
+        private async ValueTask ReadResourceSetEndAsync()
         {
             Debug.Assert(
                 this.State == ODataReaderState.ResourceSetStart || this.State == ODataReaderState.DeltaResourceSetStart,
@@ -3324,7 +3354,7 @@ namespace Microsoft.OData.Json
         ///                 JsonNodeType.Property               Property after deferred link or expanded entity reference
         ///                 JsonNodeType.EndObject              If no (more) properties exist in the resource's content
         /// </remarks>
-        private async Task ReadExpandedNestedResourceInfoStartAsync(ODataNestedResourceInfo nestedResourceInfo)
+        private async ValueTask ReadExpandedNestedResourceInfoStartAsync(ODataNestedResourceInfo nestedResourceInfo)
         {
             Debug.Assert(nestedResourceInfo != null, "nestedResourceInfo != null");
 
@@ -3394,7 +3424,7 @@ namespace Microsoft.OData.Json
         ///                 JsonNodeType.Property               Property after deferred link or expanded entity reference
         ///                 JsonNodeType.EndObject              If no (more) properties exist in the resource's content
         /// </remarks>
-        private async Task ReadResourceSetItemStartAsync(PropertyAndAnnotationCollector propertyAndAnnotationCollector,
+        private async ValueTask ReadResourceSetItemStartAsync(PropertyAndAnnotationCollector propertyAndAnnotationCollector,
             SelectedPropertiesNode selectedProperties)
         {
             IEdmNavigationSource source = this.CurrentNavigationSource;
@@ -3584,7 +3614,7 @@ namespace Microsoft.OData.Json
         /// Asynchronously reads the next entity or complex value (or primitive or collection value for an untyped collection) in a resource set.
         /// </summary>
         /// <returns>A task that represents the asynchronous read operation.</returns>
-        private async Task ReadNextResourceSetItemAsync()
+        private async ValueTask ReadNextResourceSetItemAsync()
         {
             Debug.Assert(this.State == ODataReaderState.ResourceSetStart ||
                 this.State == ODataReaderState.DeltaResourceSetStart,
@@ -3676,7 +3706,7 @@ namespace Microsoft.OData.Json
         ///                 JsonNodeType.StartArray
         /// Post-Condition: The reader is positioned on the first item in the resource set, or on the end array of the resource set.
         /// </remarks>
-        private async Task ReadDeltaResourceSetStartAsync(ODataDeltaResourceSet deltaResourceSet, SelectedPropertiesNode selectedProperties)
+        private async ValueTask ReadDeltaResourceSetStartAsync(ODataDeltaResourceSet deltaResourceSet, SelectedPropertiesNode selectedProperties)
         {
             Debug.Assert(deltaResourceSet != null, "resourceSet != null");
 
@@ -3703,7 +3733,7 @@ namespace Microsoft.OData.Json
         /// Asynchronously read the resource up to the first nested resource info.
         /// </summary>
         /// <returns>A task that represents the asynchronous read operation.</returns>
-        private async Task StartReadingResourceAsync()
+        private async ValueTask StartReadingResourceAsync()
         {
             ODataResourceBase currentResource = this.Item as ODataResourceBase;
 

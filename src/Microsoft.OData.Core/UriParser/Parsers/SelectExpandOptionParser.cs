@@ -64,6 +64,7 @@ namespace Microsoft.OData.UriParser
             this.maxRecursionDepth = maxRecursionDepth;
             this.enableCaseInsensitiveBuiltinIdentifier = enableCaseInsensitiveBuiltinIdentifier;
             this.enableNoDollarQueryOptions = enableNoDollarQueryOptions;
+            this.MaxAggregateDepth = ODataUriParserSettings.DefaultAggregateLimit;
         }
 
         /// <summary>
@@ -100,6 +101,16 @@ namespace Microsoft.OData.UriParser
         /// The maximum depth for $search nested in $expand.
         /// </summary>
         internal int MaxSearchDepth { get; set; }
+
+        /// <summary>
+        /// The maximum allowed nesting depth for nested $expand and expand(...) within $apply clauses.
+        /// </summary>
+        internal int MaxSelectExpandDepth { get; set; }
+
+        /// <summary>
+        /// The maximum depth for aggregate expressions nested in $expand.
+        /// </summary>
+        internal int MaxAggregateDepth { get; set; }
 
         /// <summary>
         /// Building off a PathSegmentToken, continue parsing any select options (nested $filter, $expand, etc)
@@ -567,7 +578,11 @@ namespace Microsoft.OData.UriParser
                 targetStructuredType,
                 this.maxRecursionDepth - 1,
                 this.enableCaseInsensitiveBuiltinIdentifier,
-                this.enableNoDollarQueryOptions);
+                this.enableNoDollarQueryOptions)
+            {
+                MaxSelectExpandDepth = this.MaxSelectExpandDepth,
+                MaxAggregateDepth = this.MaxAggregateDepth
+            };
 
             return innerSelectParser.ParseSelect();
         }
@@ -605,7 +620,11 @@ namespace Microsoft.OData.UriParser
                 targetStructuredType,
                 this.maxRecursionDepth - 1,
                 this.enableCaseInsensitiveBuiltinIdentifier,
-                this.enableNoDollarQueryOptions);
+                this.enableNoDollarQueryOptions)
+            {
+                MaxSelectExpandDepth = this.MaxSelectExpandDepth,
+                MaxAggregateDepth = this.MaxAggregateDepth
+            };
 
             return innerExpandParser.ParseExpand();
         }
@@ -664,7 +683,11 @@ namespace Microsoft.OData.UriParser
             this.lexer.NextToken();
             string applyText = UriParserHelper.ReadQueryOption(this.lexer);
 
-            UriQueryExpressionParser applyParser = new UriQueryExpressionParser(this.MaxOrderByDepth, enableCaseInsensitiveBuiltinIdentifier);
+            UriQueryExpressionParser applyParser = new UriQueryExpressionParser(this.MaxOrderByDepth, enableCaseInsensitiveBuiltinIdentifier)
+            {
+                MaxSelectExpandDepth = this.MaxSelectExpandDepth,
+                MaxAggregateDepth = this.MaxAggregateDepth
+            };
             return applyParser.ParseApply(applyText);
         }
     }

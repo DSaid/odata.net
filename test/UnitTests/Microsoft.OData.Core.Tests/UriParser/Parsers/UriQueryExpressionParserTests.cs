@@ -817,5 +817,142 @@ namespace Microsoft.OData.Tests.UriParser.Parsers
             Assert.Equal("Stores", expandTerm3.PathToNavigationProp.Identifier);
             Assert.NotNull(expandTerm3.FilterOption);
         }
+
+        [Fact]
+        public void ParseApplyWithDeeplyNestedExpandExceedingMaxDepthShouldThrow()
+        {
+            int maxDepth = 5;
+            var parser = new UriQueryExpressionParser(maxDepth);
+            string apply = BuildNestedExpandApply(maxDepth + 1);
+
+            Action parse = () => parser.ParseApply(apply);
+            parse.Throws<ODataException>(SRResources.UriQueryExpressionParser_TooDeep);
+        }
+
+        [Fact]
+        public void ParseApplyWithNestedExpandAtMaxDepthShouldParseSuccessfully()
+        {
+            int maxSelectExpandDepth = 5;
+            var parser = new UriQueryExpressionParser(800) { MaxSelectExpandDepth = maxSelectExpandDepth };
+            string apply = BuildNestedExpandApply(maxSelectExpandDepth);
+
+            IEnumerable<QueryToken> actual = parser.ParseApply(apply);
+            Assert.NotNull(actual);
+            Assert.Single(actual);
+        }
+
+        [Fact]
+        public void ParseApplyExpandDepthExceedingMaxSelectExpandDepthShouldThrow()
+        {
+            // MaxSelectExpandDepth is enforced independently of the filter expression limit.
+            var parser = new UriQueryExpressionParser(maxDepth: 100) { MaxSelectExpandDepth = 5 };
+            string apply = BuildNestedExpandApply(6);
+
+            Action parse = () => parser.ParseApply(apply);
+            parse.Throws<ODataException>(SRResources.UriQueryExpressionParser_TooDeep);
+        }
+
+        [Fact]
+        public void ParseApplyExpandDepthUsesMaxSelectExpandDepthNotFilterLimit()
+        {
+            // Expand depth is governed by MaxSelectExpandDepth independently from the filter expression
+            // limit (maxDepth). depth=12 exceeds maxDepth(10) but is within MaxSelectExpandDepth(15).
+            var parser = new UriQueryExpressionParser(maxDepth: 10) { MaxSelectExpandDepth = 15 };
+            string apply = BuildNestedExpandApply(12);
+
+            IEnumerable<QueryToken> actual = parser.ParseApply(apply);
+            Assert.NotNull(actual);
+            Assert.Single(actual);
+        }
+
+        [Fact]
+        public void ParseApplyWithFilterAndNestedExpandShouldParseSuccessfully()
+        {
+            // A $apply containing both a filter expression and a nested expand parses correctly.
+            // The filter expression depth counter and the expand nesting depth counter are independent.
+            string apply = "expand(Friends, filter(true), expand(Friends, filter(true)))";
+
+            IEnumerable<QueryToken> actual = this.testSubject.ParseApply(apply);
+            Assert.NotNull(actual);
+            Assert.Single(actual);
+            ExpandToken expandToken = Assert.IsType<ExpandToken>(actual.Single());
+            ExpandTermToken term = Assert.Single(expandToken.ExpandTerms);
+            Assert.NotNull(term.FilterOption);
+            Assert.NotNull(term.ExpandOption);
+        }
+
+        #region ParseAggregateExpression depth limit
+
+        [Fact]
+        public void ParseAggregateExpressionExceedingDepthLimitShouldThrow()
+        {
+            // Create a parser with a very low aggregate depth limit
+            var parser = new UriQueryExpressionParser(50) { MaxAggregateDepth = 2 };
+
+            // Build a deeply nested entity-set aggregate: aggregate(Products(Items(Price with sum as Total)))
+            // This has 3 levels of nesting which exceeds the limit of 2
+            string apply = "aggregate(Products(Items(Price with sum as Total)))";
+
+            Action parse = () => parser.ParseApply(apply);
+            parse.Throws<ODataException>(Error.Format(SRResources.UriQueryExpressionParser_AggregateExpressionDepthLimitExceeded, 2));
+        }
+
+        [Fact]
+        public void ParseAggregateExpressionWithinDepthLimitShouldSucceed()
+        {
+            // Create a parser with aggregate depth limit of 2
+            var parser = new UriQueryExpressionParser(50) { MaxAggregateDepth = 2 };
+
+            // A single aggregate expression should succeed (depth = 1)
+            string apply = "aggregate(UnitPrice with sum as TotalPrice)";
+
+            IEnumerable<QueryToken> result = parser.ParseApply(apply);
+            Assert.NotNull(result);
+            Assert.Single(result);
+        }
+
+        [Fact]
+        public void ParseAggregateExpressionWithDefaultParserShouldSucceedForShallowExpression()
+        {
+            // Default parser should have the default aggregate limit (100)
+            var parser = new UriQueryExpressionParser(50);
+
+            // A single aggregate expression should succeed with default limits
+            string apply = "aggregate(UnitPrice with sum as TotalPrice)";
+
+            IEnumerable<QueryToken> result = parser.ParseApply(apply);
+            Assert.NotNull(result);
+            Assert.Single(result);
+        }
+
+        [Fact]
+        public void ParseAggregateExpressionWithDepthLimitOfZeroShouldThrowImmediately()
+        {
+            // A limit of 0 should reject even the simplest aggregate
+            var parser = new UriQueryExpressionParser(50) { MaxAggregateDepth = 0 };
+
+            string apply = "aggregate(UnitPrice with sum as TotalPrice)";
+
+            Action parse = () => parser.ParseApply(apply);
+            parse.Throws<ODataException>(Error.Format(SRResources.UriQueryExpressionParser_AggregateExpressionDepthLimitExceeded, 0));
+        }
+
+        #endregion
+
+        /// <summary>
+        /// Builds a nested expand $apply string of the given depth.
+        /// The innermost level uses filter(true) as required by the parser.
+        /// Example for depth=2: expand(A, expand(A, filter(true)))
+        /// </summary>
+        private static string BuildNestedExpandApply(int depth)
+        {
+            string apply = "expand(A, filter(true))";
+            for (int i = 1; i < depth; i++)
+            {
+                apply = $"expand(A, {apply})";
+            }
+
+            return apply;
+        }
     }
 }

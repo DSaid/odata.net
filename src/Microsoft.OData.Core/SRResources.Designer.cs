@@ -6481,6 +6481,15 @@ namespace Microsoft.OData.Core {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to JSON condition failed: the JsonReader is on node {0} (Value: {1}) but it was expected be on {2}..
+        /// </summary>
+        internal static string ODataJsonDeserializer_AssertJsonConditionFailed {
+            get {
+                return ResourceManager.GetString("ODataJsonDeserializer_AssertJsonConditionFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to The value &apos;{0}&apos; is not a qualified type name. A qualified type name is expected..
         /// </summary>
         internal static string TypeUtils_TypeNameIsNotQualified {
@@ -6846,6 +6855,15 @@ namespace Microsoft.OData.Core {
         internal static string UriQueryExpressionParser_TooDeep {
             get {
                 return ResourceManager.GetString("UriQueryExpressionParser_TooDeep", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The aggregate expression depth exceeded the maximum allowed depth of {0}. You can adjust the depth limit by setting the &apos;ODataUriParserSettings.AggregateLimit&apos; property..
+        /// </summary>
+        internal static string UriQueryExpressionParser_AggregateExpressionDepthLimitExceeded {
+            get {
+                return ResourceManager.GetString("UriQueryExpressionParser_AggregateExpressionDepthLimitExceeded", resourceCulture);
             }
         }
         

@@ -1,16 +1,9 @@
-﻿//---------------------------------------------------------------------
+//---------------------------------------------------------------------
 // <copyright file="ODataUriParserTests.cs" company="Microsoft">
 //      Copyright (C) Microsoft Corporation. All rights reserved. See License.txt in the project root for license information.
 // </copyright>
 //---------------------------------------------------------------------
 
-using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Xml;
 using Microsoft.OData.Core;
 using Microsoft.OData.Edm;
 using Microsoft.OData.Edm.Csdl;
@@ -20,6 +13,13 @@ using Microsoft.OData.Metadata;
 using Microsoft.OData.UriParser;
 using Microsoft.OData.UriParser.Aggregation;
 using Microsoft.OData.UriParser.Validation;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Xml;
 using Xunit;
 
 namespace Microsoft.OData.Tests.UriParser
@@ -146,7 +146,7 @@ namespace Microsoft.OData.Tests.UriParser
         [Fact]
         public void CanParseAggregateOnCollectionProperty()
         {
-            string customFunctionName = "NS.UnionDate";
+            string customFunctionName = "NS.UnionDateUriParser";
             try
             {
                 var argument = EdmCoreModel.GetCollection(EdmCoreModel.Instance.GetDate(/*isNullable*/false));
@@ -377,6 +377,42 @@ namespace Microsoft.OData.Tests.UriParser
         {
             ODataUriParser parser = new ODataUriParser(HardCodedTestModel.TestModel, ServiceRoot, new Uri(fullUriString)) { Settings = { FilterLimit = 5 } };
             parser.EnableNoDollarQueryOptions = enableNoDollarQueryOptions;
+            Action parseWithLimit = () => parser.ParseFilter();
+            parseWithLimit.Throws<ODataException>(SRResources.UriQueryExpressionParser_TooDeep);
+        }
+
+        [Fact]
+        public void NestedCountFilterLimitIsRespected()
+        {
+            // CountSegmentParser.ParseInnerFilter() previously hard-coded DefaultFilterLimit (800) and
+            // reset the recursion counter to zero at every $count($filter=...) nesting level, so the
+            // configured FilterLimit was not enforced across nesting levels.
+            // The fix propagates the remaining depth budget so the limit is correctly applied.
+            //
+            // The expression nests $count($filter=...) three levels deep:
+            //
+            //   MyFriendsDogs/$count($filter=
+            //     MyFriendsDogs/$count($filter=
+            //       MyFriendsDogs/$count($filter=true) gt 0
+            //     ) gt 0
+            //   ) gt 0
+            //
+            // With FilterLimit=3 the parser exhausts its depth budget on the third nesting level.
+            string inner =
+                "MyFriendsDogs/$count($filter=" +
+                    "MyFriendsDogs/$count($filter=" +
+                        "MyFriendsDogs/$count($filter=true) gt 0" +
+                    ") gt 0" +
+                ") gt 0";
+
+            ODataUriParser parser = new ODataUriParser(
+                HardCodedTestModel.TestModel,
+                ServiceRoot,
+                new Uri($"http://host/People?$filter={Uri.EscapeDataString(inner)}"))
+            {
+                Settings = { FilterLimit = 3 }
+            };
+
             Action parseWithLimit = () => parser.ParseFilter();
             parseWithLimit.Throws<ODataException>(SRResources.UriQueryExpressionParser_TooDeep);
         }
@@ -1439,6 +1475,31 @@ namespace Microsoft.OData.Tests.UriParser
             Assert.Equal(fullUriString, Uri.UnescapeDataString(resultUri.OriginalString));
         }
 
+        [Theory]
+        [InlineData("?$filter=Shape eq 'Rectangle'", true)]
+        [InlineData("?$filter=Shape eq 'Rectangle'", false)]
+        [InlineData("?$filter='Rectangle' eq Shape", true)]
+        [InlineData("?$filter='Rectangle' eq Shape", false)]
+        public void ParseEnumAsStringInFilterClauseWithOrWithoutStringAsEnumResolver(string queryUriString, bool useStringAsEnumResolver)
+        {
+            var queryUri = new Uri($"{ServiceRoot}Pet2Set{queryUriString}");
+
+            var odataUriParser = new ODataUriParser(HardCodedTestModel.TestModel, ServiceRoot, queryUri);
+            if (useStringAsEnumResolver)
+            {
+                odataUriParser.Resolver = new StringAsEnumResolver();
+            }
+
+            // Act
+            ODataUri odataUri = odataUriParser.ParseUri();
+            var actualUri = odataUri.BuildUri(ODataUrlKeyDelimiter.Slash);
+
+            // Assert
+            Assert.Equal(Uri.UnescapeDataString(queryUri.ToString()), Uri.UnescapeDataString(actualUri.ToString()));
+
+            Assert.Equal(queryUriString, Uri.UnescapeDataString(actualUri.Query));
+        }
+
 #region Escape Function Parse
         [Theory]
         [InlineData("/root:/", "/root/NS.NormalFunction(path='')")]
@@ -1978,5 +2039,58 @@ namespace Microsoft.OData.Tests.UriParser
             return model;
         }
 #endregion
+
+        [Fact]
+        public void ParseApplyWithAggregateLimitExceededShouldThrow()
+        {
+            // Set up a parser with a low AggregateLimit
+            // Entity-set aggregation syntax: aggregate(NavProp(NavProp(NavProp(expr with method as alias))))
+            var uriParser = new ODataUriParser(
+                HardCodedTestModel.TestModel,
+                ServiceRoot,
+                new Uri("http://host/People?$apply=aggregate(MyPaintings(Owner(MyPaintings(Value with sum as Total))))"))
+            {
+                Settings = { AggregateLimit = 3 }
+            };
+
+            // Parsing should throw because the nesting depth (4) exceeds the aggregate limit (3)
+            Action parse = () => uriParser.ParseApply();
+            parse.Throws<ODataException>(Error.Format(SRResources.UriQueryExpressionParser_AggregateExpressionDepthLimitExceeded, 3));
+        }
+
+        [Fact]
+        public void ParseApplyWithAggregateWithinLimitShouldSucceed()
+        {
+            // Set up a parser with default AggregateLimit
+            var uriParser = new ODataUriParser(
+                HardCodedTestModel.TestModel,
+                ServiceRoot,
+                new Uri("http://host/People?$apply=aggregate(FavoriteNumber with sum as Total)"));
+
+            // Parsing should succeed for a simple aggregate within default limit
+            var applyClause = uriParser.ParseApply();
+            Assert.NotNull(applyClause);
+            var transformations = applyClause.Transformations.ToList();
+            Assert.Single(transformations);
+            Assert.IsType<AggregateTransformationNode>(transformations[0]);
+        }
+
+        [Fact]
+        public void ParseNestedExpandWithApplyAggregateLimitShouldBeHonored()
+        {
+            // Verify that AggregateLimit is propagated to nested $expand parsing
+            // $expand=MyPaintings($apply=aggregate(Value with sum as TotalValue))
+            var uriParser = new ODataUriParser(
+                HardCodedTestModel.TestModel,
+                ServiceRoot,
+                new Uri("http://host/People?$expand=MyPaintings($apply=aggregate(Value with sum as TotalValue))"))
+            {
+                Settings = { AggregateLimit = 0 }
+            };
+
+            // AggregateLimit of 0 should reject even a simple aggregate inside nested $expand
+            Action parse = () => uriParser.ParseSelectAndExpand();
+            parse.Throws<ODataException>(Error.Format(SRResources.UriQueryExpressionParser_AggregateExpressionDepthLimitExceeded, 0));
+        }
     }
 }

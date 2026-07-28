@@ -12,6 +12,7 @@ using System.Text;
 using System.Xml;
 using Microsoft.OData.Metadata;
 using Microsoft.OData.Edm;
+using Microsoft.OData.Json;
 using Microsoft.Spatial;
 using Microsoft.OData.Core;
 
@@ -254,8 +255,8 @@ namespace Microsoft.OData.UriParser
             catch (Exception primitiveParserException)
             {
                 exception = new UriLiteralParsingException(
-                    string.Format(CultureInfo.InvariantCulture, Error.Format(SRResources.UriPrimitiveTypeParsers_FailedToParseTextToPrimitiveValue, text, targetType),
-                                                        primitiveParserException));
+                    Error.Format(SRResources.UriPrimitiveTypeParsers_FailedToParseTextToPrimitiveValue, text, targetType),
+                                                        primitiveParserException);
                 targetValue = null;
                 return false;
             }
@@ -299,7 +300,7 @@ namespace Microsoft.OData.UriParser
 
             try
             {
-                targetValue = Convert.FromBase64String(text);
+                targetValue = JsonSharedUtils.ConvertFromBase64String(text);
             }
             catch (FormatException)
             {

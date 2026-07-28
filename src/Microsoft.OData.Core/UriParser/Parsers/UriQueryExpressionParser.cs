@@ -1,4 +1,4 @@
-﻿//---------------------------------------------------------------------
+//---------------------------------------------------------------------
 // <copyright file="UriQueryExpressionParser.cs" company="Microsoft">
 //      Copyright (C) Microsoft Corporation. All rights reserved. See License.txt in the project root for license information.
 // </copyright>
@@ -45,6 +45,23 @@ namespace Microsoft.OData.UriParser
         /// The current recursion depth.
         /// </summary>
         private int recursionDepth;
+
+        /// <summary>
+        /// The current nesting depth of expand(...) within a $apply clause.
+        /// </summary>
+        private int selectExpandDepth = 0;
+
+        /// <summary>
+        /// The maximum allowed nesting depth for nested $expand and expand(...) within $apply clauses.
+        /// Defaults to <see cref="maxDepth"/> when not explicitly set.
+        /// </summary>
+        private int maxSelectExpandDepth;
+
+        /// <summary>
+        /// The maximum allowed depth for aggregate expression recursion.
+        /// Defaults to <see cref="ODataUriParserSettings.DefaultAggregateLimit"/> when not explicitly set.
+        /// </summary>
+        private int maxAggregateDepth = ODataUriParserSettings.DefaultAggregateLimit;
 
         /// <summary>
         /// The lexer being used for the parsing.
@@ -101,6 +118,7 @@ namespace Microsoft.OData.UriParser
             Debug.Assert(maxDepth >= 0, "maxDepth >= 0");
 
             this.maxDepth = maxDepth;
+            this.maxSelectExpandDepth = maxDepth;
             this.enableCaseInsensitiveBuiltinIdentifier = enableCaseInsensitiveBuiltinIdentifier;
             this.enableNoDollarQueryOptions = enableNoDollarQueryOptions;
         }
@@ -144,6 +162,42 @@ namespace Microsoft.OData.UriParser
         internal bool EnableNoDollarQueryOptions
         {
             get { return this.enableNoDollarQueryOptions; }
+        }
+
+        /// <summary>
+        /// Gets or sets the maximum allowed nesting depth for nested <c>$expand</c> and <c>expand(...)</c> within <c>$apply</c> clauses.
+        /// Defaults to the <c>maxDepth</c> value passed to the constructor.
+        /// </summary>
+        internal int MaxSelectExpandDepth
+        {
+            get { return this.maxSelectExpandDepth; }
+            set { this.maxSelectExpandDepth = value; }
+        }
+
+        /// <summary>
+        /// Gets or sets the maximum allowed depth for aggregate expression recursion within <c>$apply</c> clauses.
+        /// Defaults to <see cref="ODataUriParserSettings.DefaultAggregateLimit"/>.
+        /// </summary>
+        internal int MaxAggregateDepth
+        {
+            get { return this.maxAggregateDepth; }
+            set { this.maxAggregateDepth = value; }
+        }
+
+        /// <summary>
+        /// The maximum recursion depth configured for this parser.
+        /// </summary>
+        internal int MaxDepth
+        {
+            get { return this.maxDepth; }
+        }
+
+        /// <summary>
+        /// The current recursion depth of this parser instance.
+        /// </summary>
+        internal int CurrentRecursionDepth
+        {
+            get { return this.recursionDepth; }
         }
 
         /// <summary>
@@ -334,6 +388,12 @@ namespace Microsoft.OData.UriParser
 
         internal ExpandToken ParseExpand()
         {
+            this.selectExpandDepth++;
+            if (this.selectExpandDepth > this.maxSelectExpandDepth)
+            {
+                throw new ODataException(SRResources.UriQueryExpressionParser_TooDeep);
+            }
+
             Debug.Assert(TokenIdentifierIs(ExpressionConstants.KeywordExpand), "token identifier is expand");
             lexer.NextToken();
 
@@ -352,10 +412,10 @@ namespace Microsoft.OData.UriParser
             PathSegmentToken pathToken = termParser.ParseTerm(allowRef: true);
 
             QueryToken filterToken = null;
-            ExpandToken nestedExpand = null;
+            List<ExpandTermToken> mergedExpandTerms = null;
 
             // Followed (optionally) by filter and expand
-            // Syntax for expand inside $apply is different (and much simpler)  from $expand clause => had to use different parsing approach
+            // Syntax for expand inside $apply is different (and much simpler) from $expand clause => had to use different parsing approach
             while (this.lexer.CurrentToken.Kind == ExpressionTokenKind.Comma)
             {
                 this.lexer.NextToken();
@@ -368,15 +428,19 @@ namespace Microsoft.OData.UriParser
                             break;
                         case ExpressionConstants.KeywordExpand:
                             ExpandToken tempNestedExpand = ParseExpand();
-                            nestedExpand = nestedExpand == null
-                                ? tempNestedExpand
-                                : new ExpandToken(nestedExpand.ExpandTerms.Concat(tempNestedExpand.ExpandTerms));
+                            mergedExpandTerms ??= new List<ExpandTermToken>();
+                            foreach (ExpandTermToken term in tempNestedExpand.ExpandTerms)
+                            {
+                                mergedExpandTerms.Add(term);
+                            }
                             break;
                         default:
                             throw ParseError(Error.Format(SRResources.UriQueryExpressionParser_KeywordOrIdentifierExpected, supportedKeywords, this.lexer.CurrentToken.Position, this.lexer.ExpressionText));
                     }
                 }
             }
+
+            ExpandToken nestedExpand = mergedExpandTerms != null ? new ExpandToken(mergedExpandTerms) : null;
 
             // Leaf level expands require filter
             if (filterToken == null && nestedExpand == null)
@@ -395,7 +459,7 @@ namespace Microsoft.OData.UriParser
 
             this.lexer.NextToken();
 
-
+            this.selectExpandDepth--;
             return new ExpandToken(termTokens);
         }
 
@@ -411,6 +475,7 @@ namespace Microsoft.OData.UriParser
             }
 
             this.recursionDepth = 0;
+            this.selectExpandDepth = 0;
             this.lexer = CreateLexerForFilterOrOrderByOrApplyExpression(apply);
 
             while (true)
@@ -496,6 +561,12 @@ namespace Microsoft.OData.UriParser
 
         internal AggregateTokenBase ParseAggregateExpression()
         {
+            // Check depth limit before recursing
+            if (this.parseAggregateExpressionDepth >= this.maxAggregateDepth)
+            {
+                throw new ODataException(Error.Format(SRResources.UriQueryExpressionParser_AggregateExpressionDepthLimitExceeded, this.maxAggregateDepth));
+            }
+
             try
             {
                 this.parseAggregateExpressionDepth++;
