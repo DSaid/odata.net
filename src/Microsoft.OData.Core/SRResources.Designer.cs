@@ -106,11 +106,29 @@ namespace Microsoft.OData.Core {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to $apply/aggregate collection expression must apply to custom mothod..
+        /// </summary>
+        internal static string ApplyBinder_AggregateCollectionExpressionOnlySupportCustomMethod {
+            get {
+                return ResourceManager.GetString("ApplyBinder_AggregateCollectionExpressionOnlySupportCustomMethod", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to $apply/aggregate expression &apos;{0}&apos; operation does not support value type &apos;{1}&apos;..
         /// </summary>
         internal static string ApplyBinder_AggregateExpressionIncompatibleTypeForMethod {
             get {
                 return ResourceManager.GetString("ApplyBinder_AggregateExpressionIncompatibleTypeForMethod", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to $apply/aggregate expression node kind &apos;{0}&apos; is not supported..
+        /// </summary>
+        internal static string ApplyBinder_AggregateExpressionNodeNotSupported {
+            get {
+                return ResourceManager.GetString("ApplyBinder_AggregateExpressionNodeNotSupported", resourceCulture);
             }
         }
         
@@ -6454,6 +6472,15 @@ namespace Microsoft.OData.Core {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The continuation task returned by the operation cannot be null..
+        /// </summary>
+        internal static string TaskUtils_NullContinuationTask {
+            get {
+                return ResourceManager.GetString("TaskUtils_NullContinuationTask", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to The value &apos;{0}&apos; is not a qualified type name. A qualified type name is expected..
         /// </summary>
         internal static string TypeUtils_TypeNameIsNotQualified {
@@ -6965,7 +6992,7 @@ namespace Microsoft.OData.Core {
                 return ResourceManager.GetString("UriUtils_RequiresAbsoluteUri", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   Looks up a localized string similar to The UrlValidator used to validate an ODataUri must use the same Model as the ODataUriParser..
         /// </summary>

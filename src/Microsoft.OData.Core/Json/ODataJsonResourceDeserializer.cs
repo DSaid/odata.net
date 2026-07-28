@@ -3035,11 +3035,11 @@ namespace Microsoft.OData.Json
                 "The method should only be called with OData. annotations");
             this.AssertJsonCondition(JsonNodeType.PrimitiveValue, JsonNodeType.StartObject, JsonNodeType.StartArray);
 
-            Tuple<bool, string> readODataTypeAnnotationResult = await this.TryReadODataTypeAnnotationValueAsync(propertyAnnotationName)
-                .ConfigureAwait(false);
-            if (readODataTypeAnnotationResult.Item1)
+            (bool isODataTypeAnnotation, string annotationValue) = await this.TryReadODataTypeAnnotationValueAsync(
+                propertyAnnotationName).ConfigureAwait(false);
+            if (isODataTypeAnnotation)
             {
-                return readODataTypeAnnotationResult.Item2; // TypeName
+                return annotationValue; // TypeName
             }
 
             switch (propertyAnnotationName)
@@ -3700,7 +3700,7 @@ namespace Microsoft.OData.Json
                 return this.JsonReader.ReadAsync();
             }
 
-            return TaskUtils.CompletedTask;
+            return Task.CompletedTask;
         }
 
         /// <summary>

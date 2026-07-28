@@ -13,6 +13,7 @@ using Microsoft.OData.Metadata;
 using Microsoft.OData.Tests.ScenarioTests.UriBuilder;
 using Microsoft.OData.Tests.UriParser;
 using Microsoft.OData.UriParser;
+using Microsoft.OData.UriParser.Aggregation;
 using Microsoft.Spatial;
 using Microsoft.Test.OData.Utils.Metadata;
 using Microsoft.VisualBasic;
@@ -1105,6 +1106,23 @@ namespace Microsoft.OData.Tests.ScenarioTests.UriParser
         }
 
         [Theory]
+        [InlineData("PetColorPattern eq Fully.Qualified.Namespace.ColorPattern 'Blue'", "Syntax error at position 64 in 'PetColorPattern eq Fully.Qualified.Namespace.ColorPattern 'Blue''.")]
+        [InlineData("PetColorPattern eq ',Red,Solid'", "The string ',Red,Solid' is not a valid enumeration type constant.")]
+        [InlineData("PetColorPattern eq 'Red,Blue,Striped,'", "The string 'Red,Blue,Striped,' is not a valid enumeration type constant.")]
+        [InlineData("PetColorPattern eq 'Red,,Striped,'", "The string 'Red,,Striped,' is not a valid enumeration type constant.")]
+        [InlineData("PetColorPattern in (,Red,Solid)", "Invalid JSON. An unexpected comma was found in scope 'Array'. A comma is only valid between properties of an object or between elements of an array.")]
+        [InlineData("PetColorPattern in (Red,Blue,Striped,)", "Invalid JSON. An unexpected comma was found in scope 'Array'. A comma is only valid between properties of an object or between elements of an array.")]
+        [InlineData("PetColorPattern in (Red,,Striped)", "Invalid JSON. A token was not recognized in the JSON content.")]
+        [InlineData("PetColorPattern in (Fully.Qualified.Namespace.ColorPattern 'Red',Fully.Qualified.Namespace.ColorPattern'Striped')", "Invalid JSON. A comma character ',' was expected in scope 'Array'. Every two elements in an array and properties of an object must be separated by commas.")]
+
+        public void ParseFilter_WithInvalidEnumValues_ThrowsODataException(string query, string errorMessage)
+        {
+            var exception = Assert.Throws<ODataException>(() =>
+                ParseFilter(query, HardCodedTestModel.TestModel, HardCodedTestModel.GetPet2Type(), HardCodedTestModel.GetPet2Set()));
+            Assert.Equal(errorMessage, exception.Message);
+        }
+
+        [Theory]
         [InlineData("cast(MyDog, 'Fully.Qualified.Namespace.Dog')/Color eq 'blue'")]
         [InlineData("cast(MyDog, Fully.Qualified.Namespace.Dog)/Color eq 'blue'")]
         public void CastFunctionProducesAnEntityType(string filterQuery)
@@ -1677,6 +1695,43 @@ namespace Microsoft.OData.Tests.ScenarioTests.UriParser
             odataQueryOptionParser.ParseApply();
             var filterClause = odataQueryOptionParser.ParseFilter();
             filterClause.Expression.ShouldBeSingleValueOpenPropertyAccessQueryNode("Total");
+        }
+
+        [Fact]
+        public void AggregatedPropertyTreatedAsOpenProperty2()
+        {
+            EdmModel model = new EdmModel();
+            EdmComplexType tagType = new EdmComplexType("NS", "Tag");
+            tagType.AddStructuralProperty("Name", EdmCoreModel.Instance.GetString(true));
+            tagType.AddStructuralProperty("Description", EdmCoreModel.Instance.GetString(true));
+            model.AddElement(tagType);
+
+            EdmEntityType articleType = new EdmEntityType("NS", "Article");
+            articleType.AddKeys(articleType.AddStructuralProperty("Id", EdmCoreModel.Instance.GetInt32(true)));
+            var collectionTagsType = new EdmCollectionTypeReference(new EdmCollectionType(new EdmComplexTypeReference(tagType, true)));
+
+            articleType.AddStructuralProperty("Tags", collectionTagsType);
+            model.AddElement(articleType);
+            EdmEntityContainer container = new EdmEntityContainer("NS", "Default");
+            EdmEntitySet articleSet = container.AddEntitySet("Articles", articleType);
+            model.AddElement(container);
+
+            EdmCollectionTypeReference stringCollectionType =
+                new EdmCollectionTypeReference(new EdmCollectionType(EdmCoreModel.Instance.GetString(true)));
+
+            FunctionSignatureWithReturnType customFunctionSignature =
+                new FunctionSignatureWithReturnType(stringCollectionType, collectionTagsType);
+            CustomUriFunctions.AddCustomUriFunction("microsoft.union", customFunctionSignature);
+
+            var odataQueryOptionParser = new ODataQueryOptionParser(model,
+                articleType, articleSet,
+                new Dictionary<string, string>()
+                {
+                    {"$apply", "aggregate(Tags with microsoft.union as uniqueValues)"}
+                });
+
+            ApplyClause applyClause = odataQueryOptionParser.ParseApply();
+
         }
 
         [Fact]
@@ -3076,7 +3131,11 @@ namespace Microsoft.OData.Tests.ScenarioTests.UriParser
             Assert.Equal(1, collectionNode.Collection.Count);
 
             ConstantNode constantNode = collectionNode.Collection.First();
-            Assert.Equal("\"\"", constantNode.LiteralText);
+            Assert.Equal(string.Empty, constantNode.Value);
+
+            // Since in the 'in' clause, the item string is normalized as plain JSON (using [] instead of ()), and the string item has changed from '' to "". 
+            // Thefore, the LiteralText is expected to be string.Empty.
+            Assert.Equal(string.Empty, constantNode.LiteralText);
         }
 
         [Theory]
@@ -3094,7 +3153,27 @@ namespace Microsoft.OData.Tests.ScenarioTests.UriParser
             Assert.Equal(1, collectionNode.Collection.Count);
 
             ConstantNode constantNode = collectionNode.Collection.First();
-            Assert.Equal("\"\"", constantNode.LiteralText);
+            Assert.Equal(string.Empty, constantNode.Value);
+            Assert.Equal(string.Empty, constantNode.LiteralText);
+        }
+
+        [Theory]
+        [InlineData("SSN in ('abc', null, '')", 0)] // at the end
+        [InlineData("SSN in ('', 'abc', null)", 1)] // at the start
+        [InlineData("SSN in (null, '', 'abc')", 2)] // in the middle
+        public void FilterWithInOperationWithEmptyStringWithOthersShouldWork(string inLiteral, int index)
+        {
+            FilterClause filter = ParseFilter(inLiteral, HardCodedTestModel.TestModel, HardCodedTestModel.GetPersonType());
+
+            var inNode = Assert.IsType<InNode>(filter.Expression);
+            Assert.Equal("SSN", Assert.IsType<SingleValuePropertyAccessNode>(inNode.Left).Property.Name);
+
+            CollectionConstantNode collectionNode = Assert.IsType<CollectionConstantNode>(inNode.Right);
+            Assert.Equal(3, collectionNode.Collection.Count);
+
+            collectionNode.Collection.ElementAt((index + 0) % 3).ShouldBeConstantQueryNode("abc");
+            collectionNode.Collection.ElementAt((index + 1) % 3).ShouldBeConstantQueryNode<string>(null);
+            collectionNode.Collection.ElementAt((index + 2) % 3).ShouldBeConstantQueryNode("");
         }
 
         [Theory]
@@ -3591,7 +3670,7 @@ namespace Microsoft.OData.Tests.ScenarioTests.UriParser
         }
 
         [Theory]
-        [InlineData("example in ('')", "\"\"")] // No space
+        [InlineData("example in ('')", "")] // No space
         [InlineData("example in (' ')", " ")] // 1 space
         [InlineData("example in ( '   ' )", "   ")] // 3 spaces
         [InlineData("example in ( \"  \" )", "  ")] // 2 spaces
@@ -3610,9 +3689,9 @@ namespace Microsoft.OData.Tests.ScenarioTests.UriParser
         }
 
         [Theory]
-        [InlineData("example in ('', \"  \")", "\"\"", "  ")]
-        [InlineData("example in (' ', \"\")", " ", "\"\"")]
-        [InlineData("example in ( '   ', '' )", "   ", "\"\"")]
+        [InlineData("example in ('', \"  \")", "", "  ")]
+        [InlineData("example in (' ', \"\")", " ", "")]
+        [InlineData("example in ( '   ', '' )", "   ", "")]
         [InlineData("example in ( \"  \", \" \" )", "  ", " ")]
         [InlineData("example in ( \"    \", ' ' )", "    ", " ")]
         public void FilterWithInOperationWithOpenTypesInMultipleEmptyStrings(string filterQueryString, string expectedFirstLiteral, string expectedSecondLiteral)
