@@ -70,6 +70,14 @@ namespace Microsoft.OData.Client {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The aggregation cannot be performed on an empty collection..
+        /// </summary>
+        internal static string ALinq_AggregationOnEmptyCollectionNotSupported {
+            get {
+                return ResourceManager.GetString("ALinq_AggregationOnEmptyCollectionNotSupported", resourceCulture);
+            }
+        }
+        /// <summary>
         ///   Looks up a localized string similar to The method &apos;{0}&apos; is not supported by the &apos;orderby&apos; query option..
         /// </summary>
         internal static string ALinq_AnyAllNotSupportedInOrderBy {
@@ -282,15 +290,6 @@ namespace Microsoft.OData.Client {
         internal static string ALinq_ConstantNotSupported {
             get {
                 return ResourceManager.GetString("ALinq_ConstantNotSupported", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to The Contains method cannot be used with an empty collection..
-        /// </summary>
-        internal static string ALinq_ContainsNotValidOnEmptyCollection {
-            get {
-                return ResourceManager.GetString("ALinq_ContainsNotValidOnEmptyCollection", resourceCulture);
             }
         }
         
